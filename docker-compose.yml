@@ -1,0 +1,32 @@
+version: '3.8'
+
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      - USE_MOCK_AI=true
+      - FARMSAATHI_DOCUMENT_RETRIEVAL=false
+      - FARMSAATHI_RATE_LIMIT_VOICE=20/minute
+      - FARMSAATHI_RATE_LIMIT_WS_MESSAGE=60/minute
+      - FARMSAATHI_RATE_LIMIT_WS_CONNECT=30/minute
+      - ADMIN_API_KEY=${ADMIN_API_KEY}
+    volumes:
+      - backend-data:/app/farmsaathi_data
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"
+    environment:
+      - NEXT_PUBLIC_BACKEND_URL=http://backend:8000
+    depends_on:
+      - backend
+
+volumes:
+  backend-data:

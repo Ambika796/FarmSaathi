@@ -1,0 +1,37 @@
+services:
+  - type: web
+    name: farmsaathi-backend
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    plan: free
+    region: oregon
+    healthCheckPath: /health
+    autoDeploy: false
+    envVars:
+      - key: PORT
+        value: "8000"
+      - key: PYTHONUNBUFFERED
+        value: "1"
+      - key: USE_MOCK_AI
+        value: "true"
+      - key: FARMSAATHI_DOCUMENT_RETRIEVAL
+        value: "false"
+      - key: FARMSAATHI_CORS_ORIGINS
+        value: "http://localhost:3000,http://127.0.0.1:3000,https://farmsaathi.vercel.app"
+      - key: FARMSAATHI_WEATHER_API_URL
+        value: "https://api.open-meteo.com/v1/forecast"
+      - key: FARMSAATHI_RATE_LIMIT_VOICE
+        value: "20/minute"
+      - key: FARMSAATHI_RATE_LIMIT_WS_MESSAGE
+        value: "60/minute"
+      - key: FARMSAATHI_RATE_LIMIT_WS_CONNECT
+        value: "30/minute"
+      - key: ADMIN_API_KEY
+        generateValue: true
+      - key: SARVAM_API_KEY
+        sync: false
+      - key: FARMSAATHI_MANDI_API_KEY
+        sync: false
+      - key: FARMSAATHI_MANDI_API_URL
+        sync: false
