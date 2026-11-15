@@ -733,6 +733,9 @@ def retrieve_knowledge(
             }
             for score, index in ranked[:top_k]
         ]
+    if knowledge_embeddings is None:
+        return []
+
     question_embedding = model.encode(
         retrieval_query,
         convert_to_tensor=True,

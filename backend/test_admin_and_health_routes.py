@@ -124,5 +124,118 @@ class AdminAndHealthRoutesTests(unittest.TestCase):
         self.assertIn("entries", knowledge_resp.json())
 
 
+class RetrievalConfigurationTests(unittest.TestCase):
+    """Test suite for memory-efficient startup and retrieval toggling."""
+
+    def setUp(self):
+        from main import app
+        self.client = TestClient(app)
+
+    def test_retrieval_disabled_at_startup_keeps_embeddings_and_retriever_none(self):
+        """When document retrieval is disabled, ChromaDB and document retriever are not loaded."""
+        import main
+        self.assertFalse(main.ENABLE_DOCUMENT_RETRIEVAL)
+        self.assertIsNone(main.knowledge_embeddings)
+        self.assertIsNone(main.document_retriever)
+        self.assertIsNotNone(main.rag_retrieval_chain)
+
+    def test_chat_handles_none_rag_retrieval_chain_gracefully(self):
+        """When rag_retrieval_chain is None, chat flow completes without raising errors."""
+        import main
+        from test_security import authenticated_websocket
+
+        original_chain = main.rag_retrieval_chain
+        try:
+            main.rag_retrieval_chain = None
+            with authenticated_websocket(self.client) as websocket:
+                websocket.send_json({
+                    "question": "How often should I water wheat?",
+                    "language": "English",
+                    "conversation_id": "conv-test-no-chain",
+                    "session_id": "test-session-no-chain",
+                })
+                response = websocket.receive_json()
+                self.assertIn("message", response)
+                self.assertIn("watering", response["message"].lower())
+        finally:
+            main.rag_retrieval_chain = original_chain
+
+    def test_retrieve_knowledge_handles_none_knowledge_embeddings(self):
+        """retrieve_knowledge returns safely without exception when embeddings are None."""
+        import main
+        from knowledge_base import retrieve_knowledge
+
+        # With mock model, returns mock evidence safely
+        results = retrieve_knowledge(
+            "How to irrigate cotton?",
+            "English",
+            main.model,
+            None,
+            top_k=2,
+            intent="irrigation",
+        )
+        self.assertIsInstance(results, list)
+
+        # With a non-mock dummy model and None embeddings, returns empty list without error
+        class NonMockModel:
+            is_mock = False
+            def encode(self, *args, **kwargs):
+                return [0.0] * 384
+
+        empty_results = retrieve_knowledge(
+            "How to irrigate cotton?",
+            "English",
+            NonMockModel(),
+            None,
+            top_k=2,
+            intent="irrigation",
+        )
+        self.assertEqual(empty_results, [])
+
+    def test_build_retrieval_chain_handles_none_embeddings(self):
+        """build_retrieval_chain creates a chain that executes safely with None embeddings."""
+        import main
+        from knowledge_base import build_retrieval_chain
+
+        chain = build_retrieval_chain(main.model, None, top_k=1)
+        result = chain.invoke({
+            "question": "Where can I check PM-KISAN information?",
+            "language": "English",
+            "intent": "government_schemes",
+        })
+        self.assertIn("evidence", result)
+
+    def test_retrieval_toggle_lifecycle(self):
+        """setup_knowledge_retrieval can enable and disable retrieval on demand."""
+        import main
+
+        try:
+            # Enable retrieval on demand
+            retriever, embeddings, chain = main.setup_knowledge_retrieval(enable=True)
+            self.assertTrue(main.ENABLE_DOCUMENT_RETRIEVAL)
+            self.assertIsNotNone(main.knowledge_embeddings)
+            self.assertIsNotNone(main.rag_retrieval_chain)
+            self.assertIsNotNone(embeddings)
+            self.assertIsNotNone(chain)
+
+            # Test that chain functions when enabled
+            res = main.rag_retrieval_chain.invoke({
+                "question": "Where can I check PM-KISAN information?",
+                "language": "English",
+                "intent": "government_schemes",
+            })
+            self.assertIn("evidence", res)
+
+        finally:
+            # Reset back to disabled for other tests and low-memory mode
+            retriever, embeddings, chain = main.setup_knowledge_retrieval(enable=False)
+            self.assertFalse(main.ENABLE_DOCUMENT_RETRIEVAL)
+            self.assertIsNone(main.knowledge_embeddings)
+            self.assertIsNone(main.document_retriever)
+            self.assertIsNotNone(main.rag_retrieval_chain)
+            self.assertIsNone(embeddings)
+            self.assertIsNotNone(chain)
+
+
 if __name__ == "__main__":
     unittest.main()

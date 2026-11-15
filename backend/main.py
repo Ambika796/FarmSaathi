@@ -348,21 +348,67 @@ topic_embeddings = model.encode(
     convert_to_tensor=True,
 )
 
-print("Loading FarmSaathi knowledge base...")
+def setup_knowledge_retrieval(enable: bool | None = None) -> tuple[Any, Any, Any]:
+    """Configure document retrieval, knowledge embeddings, and RAG chain.
 
-knowledge_embeddings = build_knowledge_embeddings(model)
+    When document retrieval is disabled (default in low-memory environments
+    such as the Render free tier with 512MB RAM), skips loading ChromaDB and
+    knowledge embeddings during startup to prevent out-of-memory crashes.
+    """
+    global ENABLE_DOCUMENT_RETRIEVAL, document_retriever, knowledge_embeddings, rag_retrieval_chain
+    if enable is not None:
+        ENABLE_DOCUMENT_RETRIEVAL = enable
 
-if ENABLE_DOCUMENT_RETRIEVAL:
-    document_retriever = DocumentRetriever(db_path=document_db_path)
-    print("FarmSaathi document retrieval enabled.")
+    if ENABLE_DOCUMENT_RETRIEVAL:
+        print("Loading FarmSaathi knowledge base...")
+        active_doc_path = None
+        doc_env_path = os.getenv("FARMSAATHI_DOCUMENT_DB_PATH")
+        if doc_env_path and doc_env_path.strip():
+            try:
+                active_doc_path = configured_document_database_path(
+                    True,
+                    doc_env_path,
+                )
+            except Exception as error:
+                logger.warning("Could not configure document database path: %s", error)
 
-rag_retrieval_chain = build_retrieval_chain(
-    model,
-    knowledge_embeddings,
-    document_retriever=document_retriever,
-)
+        if active_doc_path is None and document_db_path:
+            active_doc_path = document_db_path
 
-print("FarmSaathi knowledge base loaded!")
+        if active_doc_path is not None:
+            document_retriever = DocumentRetriever(
+                db_path=active_doc_path,
+                model=model,
+            )
+        else:
+            document_retriever = None
+
+        knowledge_embeddings = build_knowledge_embeddings(model)
+        rag_retrieval_chain = build_retrieval_chain(
+            model,
+            knowledge_embeddings,
+            document_retriever=document_retriever,
+        )
+        print("FarmSaathi document retrieval enabled.")
+        print("FarmSaathi knowledge base loaded!")
+    else:
+        if document_retriever is not None:
+            try:
+                document_retriever.close()
+            except Exception:
+                pass
+        document_retriever = None
+        knowledge_embeddings = None
+        rag_retrieval_chain = build_retrieval_chain(
+            model,
+            knowledge_embeddings,
+            document_retriever=None,
+        )
+
+    return document_retriever, knowledge_embeddings, rag_retrieval_chain
+
+
+setup_knowledge_retrieval(ENABLE_DOCUMENT_RETRIEVAL)
 
 # Sample questions that are outside FarmSaathi's scope.
 out_of_scope_examples = [
@@ -1665,21 +1711,25 @@ async def farming_chat(websocket: WebSocket):
         and previous_intent == "crop_health"
     )
             ):
-                retrieval_result = rag_retrieval_chain.invoke({
-                    "question": question,
-                    "language": language,
-                    "intent": intent,
-                    "context": {
-                        "crop": memory["crop"],
-                        "soil_type": memory["soil_type"],
-                        "crop_age": memory["crop_age"],
-                        "pest": memory["pest"],
-                        "disease_symptom": memory["disease_symptom"],
-                        "irrigation_need": memory["irrigation_need"],
-                        "fertilizer": memory["fertilizer"],
-                    },
-                })
-                retrieved_docs = retrieval_result["evidence"]
+                if rag_retrieval_chain is not None:
+                    retrieval_result = rag_retrieval_chain.invoke({
+                        "question": question,
+                        "language": language,
+                        "intent": intent,
+                        "context": {
+                            "crop": memory["crop"],
+                            "soil_type": memory["soil_type"],
+                            "crop_age": memory["crop_age"],
+                            "pest": memory["pest"],
+                            "disease_symptom": memory["disease_symptom"],
+                            "irrigation_need": memory["irrigation_need"],
+                            "fertilizer": memory["fertilizer"],
+                        },
+                    })
+                    retrieved_docs = retrieval_result.get("evidence", [])
+                else:
+                    retrieval_result = {}
+                    retrieved_docs = []
 
                 # Prefer relevant ingested documents for the farmer's crop.
                 # Keep the shared retrieval chain's original evidence ordering.
