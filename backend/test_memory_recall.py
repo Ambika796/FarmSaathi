@@ -13,6 +13,7 @@ from main import (
     is_memory_recall_query,
 )
 from websocket_test_utils import authenticated_websocket
+from security import ws_connect_rate_limiter, ws_message_rate_limiter
 
 
 class MemoryRecallUnitTests(unittest.TestCase):
@@ -148,11 +149,15 @@ class MemoryRecallIntegrationTests(unittest.TestCase):
     """End-to-end WebSocket integration tests for multi-turn conversational memory recall."""
 
     def setUp(self):
+        ws_connect_rate_limiter.reset()
+        ws_message_rate_limiter.reset()
         self.client = TestClient(main.app)
         self.session_id = f"test-recall-session-{uuid.uuid4().hex[:8]}"
 
     def tearDown(self):
         self.client.close()
+        ws_connect_rate_limiter.reset()
+        ws_message_rate_limiter.reset()
 
     def test_exact_multiturn_conversation_recall(self):
         """Verify the exact user flow:
@@ -490,3 +495,97 @@ class MemoryRecallIntegrationTests(unittest.TestCase):
             })
             resp3 = websocket.receive_json()
             self.assertEqual(resp3["entities"]["soil_type"], "black soil")
+
+    def test_combined_crop_soil_and_age_statement_persists_clean_entities(self):
+        conv_id = f"crop-soil-conv-{uuid.uuid4().hex[:8]}"
+        with authenticated_websocket(self.client) as websocket:
+            # Turn 1: Enter combined crop, soil, and age statement
+            websocket.send_json({
+                "question": "I am growing tomatoes in black soil. The plants are 20 days old.",
+                "language": "English",
+                "session_id": self.session_id,
+                "conversation_id": conv_id,
+            })
+            resp1 = websocket.receive_json()
+            self.assertEqual(resp1["entities"]["crop"], "tomatoes")
+            self.assertNotEqual(resp1["entities"]["crop"], "tomatoes in black soil")
+            self.assertEqual(resp1["entities"]["soil_type"], "black soil")
+            self.assertEqual(resp1["entities"]["crop_age"], "20 days")
+            self.assertIn("Crop: tomatoes", resp1["message"])
+            self.assertNotIn("Crop: tomatoes in black soil", resp1["message"])
+            self.assertIn("Soil: black soil", resp1["message"])
+            self.assertIn("Crop age: 20 days", resp1["message"])
+
+            # Verify persisted database state
+            persisted = main.conversation_store.load_state(self.session_id, conv_id)
+            self.assertEqual(persisted["crop"], "tomatoes")
+            self.assertEqual(persisted["soil_type"], "black soil")
+            self.assertEqual(persisted["crop_age"], "20 days")
+
+            # Turn 2: Verify recall query
+            websocket.send_json({
+                "question": "What did I tell you?",
+                "language": "English",
+                "session_id": self.session_id,
+                "conversation_id": conv_id,
+            })
+            resp2 = websocket.receive_json()
+            self.assertIn("- Crop: Tomatoes", resp2["message"])
+            self.assertIn("- Soil type: Black soil", resp2["message"])
+            self.assertIn("- Crop age: 20 days", resp2["message"])
+
+    def test_websocket_cleans_crop_entity_after_extraction_if_soil_included(self):
+        """Verify WebSocket execution path cleans entities['crop'] even if extraction returned soil."""
+        from unittest.mock import patch
+
+        uncleaned_entities = {
+            "crop": "tomatoes in black soil",
+            "soil_type": "black soil",
+            "crop_age": "20 days",
+            "pest": None,
+            "disease_symptom": None,
+            "irrigation_need": None,
+            "fertilizer": None,
+        }
+        conv_id = f"mock-crop-soil-{uuid.uuid4().hex[:8]}"
+        with patch("main.extract_agricultural_entities", return_value=dict(uncleaned_entities)):
+            with authenticated_websocket(self.client) as websocket:
+                websocket.send_json({
+                    "question": "I am growing tomatoes in black soil. The plants are 20 days old.",
+                    "language": "English",
+                    "session_id": self.session_id,
+                    "conversation_id": conv_id,
+                })
+                resp = websocket.receive_json()
+                self.assertEqual(resp["entities"]["crop"], "tomatoes")
+                self.assertNotIn("tomatoes in black soil", resp["message"])
+                self.assertIn("Crop: tomatoes", resp["message"])
+                self.assertIn("Soil: black soil", resp["message"])
+                self.assertIn("Crop age: 20 days", resp["message"])
+
+                persisted = main.conversation_store.load_state(self.session_id, conv_id)
+                self.assertEqual(persisted["crop"], "tomatoes")
+                self.assertEqual(persisted["soil_type"], "black soil")
+                self.assertEqual(persisted["crop_age"], "20 days")
+
+    def test_websocket_additional_crop_soil_combinations(self):
+        cases = [
+            ("I am growing cotton in loamy soil. The plants are 15 days old.", "cotton", "loamy soil", "15 days"),
+            ("I am growing black gram in red soil. The plants are 30 days old.", "black gram", "red soil", "30 days"),
+        ]
+        for query, expected_crop, expected_soil, expected_age in cases:
+            conv_id = f"comb-{uuid.uuid4().hex[:8]}"
+            with authenticated_websocket(self.client) as websocket:
+                websocket.send_json({
+                    "question": query,
+                    "language": "English",
+                    "session_id": self.session_id,
+                    "conversation_id": conv_id,
+                })
+                resp = websocket.receive_json()
+                self.assertEqual(resp["entities"]["crop"], expected_crop)
+                self.assertEqual(resp["entities"]["soil_type"], expected_soil)
+                self.assertEqual(resp["entities"]["crop_age"], expected_age)
+                self.assertIn(f"Crop: {expected_crop}", resp["message"])
+                self.assertIn(f"Soil: {expected_soil}", resp["message"])
+                self.assertIn(f"Crop age: {expected_age}", resp["message"])

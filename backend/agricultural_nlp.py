@@ -163,7 +163,8 @@ def _extract_crop(text: str) -> str | None:
 
     patterns = (
         r"\b(?:my crop is|the crop is|crop is|i am growing|i grow)\s+"
-        r"([a-z][a-z -]{1,30}?)(?=[,;.!?]|$)",
+        r"([a-z][a-z -]{1,30}?)"
+        r"(?=\s+(?:in|on|with|under)\s+(?:(?:[a-z -]+\s+)?soil\b|sandy\b|clay\b|loamy\b|alluvial\b)|\s*,?\s*(?:and\s+)?(?:(?:my|the)\s+)?soil(?:\s+type)?\s+is\b|[,;.!?]|$)",
         r"(?:मेरी फसल|मेरा फसल|फसल)\s+(?:का नाम\s+|है\s+)([^\s,।.!?]+)",
         r"(?:माझे पीक|माझे पिक|पीक)\s+(?:आहे\s+|:)([^\s,।.!?]+)",
         r"(?:ನನ್ನ ಬೆಳೆ|ಬೆಳೆ)\s+(?:(?:ಹೆಸರು|ಆಗಿದೆ)\s+|:)([^\s,।.!?]+)",
@@ -172,7 +173,13 @@ def _extract_crop(text: str) -> str | None:
         match = re.search(pattern, text, re.IGNORECASE)
         if match:
             candidate = match.group(1).strip()
-            if not is_crop_age_only(candidate):
+            candidate = re.sub(
+                r"\s+(?:in|on|with|under)\s+(?:.*?\bsoil\b|sandy\b|clay\b|loamy\b|alluvial\b).*$",
+                "",
+                candidate,
+                flags=re.IGNORECASE,
+            ).strip(" .,!?:;")
+            if candidate and not is_crop_age_only(candidate):
                 return candidate
     return None
 

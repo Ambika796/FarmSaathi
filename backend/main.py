@@ -133,6 +133,14 @@ def clean_memory_value(text, field):
     for prefix in prefixes.get(field, []):
         text = re.sub(prefix, "", text, flags=re.IGNORECASE)
 
+    if field == "crop":
+        text = re.sub(
+            r"\s+(?:in|on|with|under)\s+(?:.*?\bsoil\b|sandy\b|clay\b|loamy\b|alluvial\b).*$",
+            "",
+            text,
+            flags=re.IGNORECASE,
+        )
+
     return text.strip(" .,!?:;")
 
 
@@ -156,7 +164,7 @@ def repair_age_shaped_crop(memory, session_id, conversation_id):
                     continue
                 entities = extract_agricultural_entities(message["content"])
                 if entities["crop"] and not is_crop_age_only(entities["crop"]):
-                    recovered_crop = entities["crop"]
+                    recovered_crop = clean_memory_value(entities["crop"], "crop")
                 if entities["disease_symptom"]:
                     memory["disease_symptom"] = entities["disease_symptom"]
 
@@ -1290,6 +1298,12 @@ async def farming_chat(websocket: WebSocket):
             lower_question = question.lower().strip()
             words = question.split()
             entities = extract_agricultural_entities(question)
+            if entities.get("crop"):
+                entities["crop"] = clean_memory_value(entities["crop"], "crop")
+            if entities.get("soil_type"):
+                entities["soil_type"] = clean_memory_value(
+                    entities["soil_type"], "soil_type"
+                )
             is_follow_up_answer = False
             retrieved_docs = []
             intent = "general"
@@ -1311,7 +1325,7 @@ async def farming_chat(websocket: WebSocket):
                 crop_match = re.search(
                     r"\b(?:my crop is|the crop is|crop is|"
                     r"i am growing|i grow)\s+(.+?)"
-                    r"(?=\s*(?:,\s*)?(?:and\s+)?(?:(?:my|the)\s+)?"
+                    r"(?=\s+(?:in|on|with|under)\s+(?:(?:[a-z -]+\s+)?soil\b|sandy\b|clay\b|loamy\b|alluvial\b)|\s*(?:,\s*)?(?:and\s+)?(?:(?:my|the)\s+)?"
                     r"soil(?:\s+type)?\s+is\b|[,;.!?]|$)",
                     question,
                     re.IGNORECASE,
@@ -1341,12 +1355,14 @@ async def farming_chat(websocket: WebSocket):
 
                 # Save every detail found in the same message.
                 if entities["crop"]:
-                    memory["crop"] = entities["crop"]
+                    memory["crop"] = clean_memory_value(entities["crop"], "crop")
                 elif crop_match:
                     memory["crop"] = clean_memory_value(crop_match.group(1), "crop")
 
                 if entities["soil_type"]:
-                    memory["soil_type"] = entities["soil_type"]
+                    memory["soil_type"] = clean_memory_value(
+                        entities["soil_type"], "soil_type"
+                    )
                 elif soil_match:
                     memory["soil_type"] = clean_memory_value(
                         soil_match.group(1), "soil_type"
@@ -1496,8 +1512,8 @@ async def farming_chat(websocket: WebSocket):
                     and not soil_is_provided
                     and not age_value
                 ):
-                    memory["crop"] = entities["crop"] or clean_memory_value(
-                        question, "crop"
+                    memory["crop"] = clean_memory_value(
+                        entities["crop"] or question, "crop"
                     )
                     memory["awaiting"] = "soil_type" if not memory["soil_type"] else None
                     intent = memory["last_intent"] or "general"
@@ -1521,8 +1537,8 @@ async def farming_chat(websocket: WebSocket):
                     and not soil_is_provided
                     and not age_value
                 ):
-                    memory["soil_type"] = entities["soil_type"] or clean_memory_value(
-                        question, "soil_type"
+                    memory["soil_type"] = clean_memory_value(
+                        entities["soil_type"] or question, "soil_type"
                     )
                     intent = memory["last_intent"] or "irrigation"
                     is_follow_up_answer = True

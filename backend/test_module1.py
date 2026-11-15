@@ -56,6 +56,30 @@ class LanguageAndEntityTests(unittest.TestCase):
         self.assertEqual(entities["disease_symptom"], "yellowing")
         self.assertEqual(entities["irrigation_need"], "dry_soil")
 
+    def test_crop_in_soil_excludes_soil_from_crop_value(self):
+        # Exact bug report case
+        entities = extract_agricultural_entities(
+            "I am growing tomatoes in black soil. The plants are 20 days old."
+        )
+        self.assertEqual(entities["crop"], "tomatoes")
+        self.assertEqual(entities["soil_type"], "black soil")
+        self.assertEqual(entities["crop_age"], "20 days")
+
+        # Related combinations with different crops and soil types
+        combos = [
+            ("I am growing tomatoes in black soil", "tomatoes", "black soil"),
+            ("I am growing tomatoes in clay", "tomatoes", "clay soil"),
+            ("My crop is tomatoes in clay soil.", "tomatoes", "clay soil"),
+            ("i grow cotton in loamy soil", "cotton", "loamy soil"),
+            ("I am growing black gram in red soil", "black gram", "red soil"),
+            ("I am growing cabbage in sandy soil. The plants are 15 days old.", "cabbage", "sandy soil"),
+        ]
+        for text, exp_crop, exp_soil in combos:
+            with self.subTest(text=text):
+                res = extract_agricultural_entities(text)
+                self.assertEqual(res["crop"], exp_crop)
+                self.assertEqual(res["soil_type"], exp_soil)
+
     def test_extracts_entities_from_kannada(self):
         entities = extract_agricultural_entities(
             "ನನ್ನ ಹತ್ತಿ ಬೆಳೆ ೨೦ ದಿನಗಳದು, ಕಪ್ಪು ಮಣ್ಣಿನಲ್ಲಿ ಇದೆ"
