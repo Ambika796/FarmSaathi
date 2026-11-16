@@ -293,6 +293,7 @@ examples = {
         "Which fertilizer should I use for my crop?",
         "How much fertilizer should I apply?",
         "When should I fertilize my plants?",
+        "What fertilizer is suitable for tomato plants?",
         "पिकासाठी कोणते खत वापरावे?",
         "माती परीक्षणानुसार कोणते खत द्यावे?",
         "फसल के लिए कौन सी खाद डालें?",
@@ -451,6 +452,14 @@ def detect_intent(question: str) -> tuple[str, float]:
     # Explicit English weather questions take priority over irrigation advice.
     if re.search(r"\b(?:current\s+)?weather\b|\bforecast\b|\brainfall\b|\bwill\s+it\s+rain\b", question, re.IGNORECASE):
         return "weather", 0.92
+
+    # Fertilizer keyword rule
+    if re.search(r"\b(fertilizer|fertiliser|fertilizers|fertilisers|fertilize|fertilise|fertilizing|fertilising|npk|urea|dap|potash|manure|compost|nutrient|nutrients)\b", question, re.IGNORECASE):
+        return ("fertilizer", 0.90)
+
+    # Hindi, Marathi, and Kannada fertilizer questions
+    if re.search(r"(?:खाद|उर्वरक|यूरिया|डीएपी|पोटाश|खत|खते|खतांचा|खतांची|खतांचे|युरिया|पोटॅश|ಗೊಬ್ಬರ|ರಸಗೊಬ್ಬರ|ಯೂರಿಯಾ|ಪೋಷಕಾಂಶ)", question):
+        return ("fertilizer", 0.90)
 
     # Irrigation keyword rule
     if re.search(r"\b(water|watering|irrigate|irrigation|overwatering)\b", question, re.IGNORECASE):

@@ -182,6 +182,10 @@ class RetrievalIntegrationTests(unittest.TestCase):
             ("इस मौसम में कौन सी फसल और किस्म बोनी चाहिए?", "crop_advisory"),
             ("माझ्या जमिनीसाठी या हंगामात कोणते पीक योग्य आहे?", "crop_advisory"),
             ("ಈ ಹಂಗಾಮಿನಲ್ಲಿ ಯಾವ ಬೆಳೆ ಮತ್ತು ತಳಿ ಬೆಳೆಯಬೇಕು?", "crop_advisory"),
+            ("What fertilizer is suitable for tomato plants?", "fertilizer"),
+            ("फसल के लिए कौन सी खाद डालें?", "fertilizer"),
+            ("पिकासाठी कोणते खत वापरावे?", "fertilizer"),
+            ("ಬೆಳೆಗೆ ಯಾವ ಗೊಬ್ಬರ ಬಳಸಬೇಕು?", "fertilizer"),
         )
         for question, expected_intent in cases:
             with self.subTest(question=question):

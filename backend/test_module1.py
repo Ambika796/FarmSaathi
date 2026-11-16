@@ -22,6 +22,7 @@ from agricultural_nlp import (
 from knowledge_base import retrieve_knowledge
 import voice_routes
 from websocket_test_utils import authenticated_websocket
+from security import ws_connect_rate_limiter, ws_message_rate_limiter
 
 
 class LanguageAndEntityTests(unittest.TestCase):
@@ -157,6 +158,11 @@ class RetrievalTests(unittest.TestCase):
     def test_realistic_queries_retrieve_relevant_categories_and_sources(self):
         cases = (
             ("When should I irrigate cotton?", "English", "irrigation"),
+            (
+                "What fertilizer is suitable for tomato plants?",
+                "English",
+                "fertilizer",
+            ),
             ("मेरी फसल के पत्ते पीले हो रहे हैं", "Hindi", "crop_health"),
             ("माझ्या पिकाला पाणी कधी द्यावे?", "Marathi", "irrigation"),
             (
@@ -246,6 +252,8 @@ class RetrievalTests(unittest.TestCase):
 
 class ConversationIntegrationTests(unittest.TestCase):
     def setUp(self):
+        ws_connect_rate_limiter.reset()
+        ws_message_rate_limiter.reset()
         os.environ["FARMSAATHI_INTENT_MODEL"] = ""
         self.previous_conversation_store = main.conversation_store
         self.database_directory = tempfile.TemporaryDirectory(
@@ -260,6 +268,8 @@ class ConversationIntegrationTests(unittest.TestCase):
 
     def tearDown(self):
         self.client.close()
+        ws_connect_rate_limiter.reset()
+        ws_message_rate_limiter.reset()
         main.conversation_store = self.previous_conversation_store
         main.conversations.clear()
         self.database_directory.cleanup()
@@ -548,6 +558,48 @@ class ConversationIntegrationTests(unittest.TestCase):
             follow_up["source_metadata"]["geographic_scope"],
             "Tamil Nadu; diagnostic reference",
         )
+
+    def test_fertilizer_query_routes_correctly_and_remembers_crop(self):
+        """User asks 'What fertilizer is suitable for tomato plants?':
+        verifies routing to fertilizer intent and remembering crop tomato.
+        """
+        intent, score = main.detect_intent("What fertilizer is suitable for tomato plants?")
+        self.assertEqual(intent, "fertilizer")
+        self.assertGreaterEqual(score, 0.35)
+
+        with authenticated_websocket(self.client) as websocket:
+            websocket.send_json({
+                "question": "What fertilizer is suitable for tomato plants?",
+                "language": "English",
+                "conversation_id": "fertilizer-tomato-conv",
+                "session_id": "fertilizer-tomato-session",
+            })
+            response = websocket.receive_json()
+
+        self.assertEqual(response["intent"], "fertilizer")
+        self.assertEqual(response["entities"]["crop"], "tomato")
+        self.assertIn("tomato", response["message"].lower())
+        self.assertIn("fertilizer", response["message"].lower())
+
+    def test_fertilizer_query_with_prior_remembered_crop(self):
+        """User establishes crop first, then asks a fertilizer question."""
+        with authenticated_websocket(self.client) as websocket:
+            def ask(question):
+                websocket.send_json({
+                    "question": question,
+                    "language": "English",
+                    "conversation_id": "fertilizer-prior-crop",
+                    "session_id": "fertilizer-prior-session",
+                })
+                return websocket.receive_json()
+
+            first = ask("I am growing tomato.")
+            self.assertEqual(first["entities"]["crop"], "tomato")
+
+            second = ask("What fertilizer is suitable?")
+            self.assertEqual(second["intent"], "fertilizer")
+            self.assertEqual(second["entities"]["crop"], "tomato")
+            self.assertIn("tomato", second["message"].lower())
 
 
 if __name__ == "__main__":
