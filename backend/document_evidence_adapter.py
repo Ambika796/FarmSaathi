@@ -1,10 +1,13 @@
 """Adapt retrieved agricultural document chunks to FarmSaathi evidence records."""
 
+from __future__ import annotations
 from collections.abc import Mapping, Sequence
 import math
 from typing import Any
 
-from document_retrieval import DocumentRetriever
+from typing import TYPE_CHECKING
+if TYPE_CHECKING:
+    from document_retrieval import DocumentRetriever
 
 
 _LANGUAGE_ALIASES = {

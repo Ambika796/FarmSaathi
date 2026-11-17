@@ -94,7 +94,7 @@ else:
         util = MockUtil
 
 
-from document_retrieval import DocumentRetriever
+DocumentRetriever = None
 from knowledge_base import (
     build_retrieval_chain,
     build_knowledge_embeddings,
@@ -385,6 +385,7 @@ def setup_knowledge_retrieval(enable: bool | None = None) -> tuple[Any, Any, Any
             active_doc_path = document_db_path
 
         if active_doc_path is not None:
+            from document_retrieval import DocumentRetriever
             document_retriever = DocumentRetriever(
                 db_path=active_doc_path,
                 model=model,

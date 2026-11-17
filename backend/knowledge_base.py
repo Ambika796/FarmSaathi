@@ -1,4 +1,5 @@
 
+from __future__ import annotations
 import logging
 import os
 import re
@@ -15,9 +16,16 @@ except ImportError:
             return self.func(input_val, *args, **kwargs)
         def __call__(self, *args, **kwargs):
             return self.func(*args, **kwargs)
-try:
-    from sentence_transformers import util
-except (ImportError, OSError):
+USE_MOCK_AI = os.getenv("USE_MOCK_AI", "true").strip().lower() == "true"
+if not USE_MOCK_AI:
+    try:
+        from sentence_transformers import util
+    except (ImportError, OSError):
+        util = None
+else:
+    util = None
+
+if util is None:
     import numpy as np
     class MockUtil:
         @staticmethod
@@ -33,11 +41,7 @@ except (ImportError, OSError):
             return np.dot(a_arr / norm_a, (b_arr / norm_b).T)
     util = MockUtil
 from agricultural_nlp import _CROP_ALIASES
-from document_evidence_adapter import (
-    DocumentRetriever,
-    retrieve_document_evidence,
-)
-from knowledge_store import ChromaKnowledgeStore
+from document_evidence_adapter import retrieve_document_evidence
 
 
 logger = logging.getLogger(__name__)
@@ -572,6 +576,7 @@ def build_knowledge_embeddings(model, store=None):
         active_store = _knowledge_store
     else:
         try:
+            from knowledge_store import ChromaKnowledgeStore
             backend_dir = Path(__file__).resolve().parent
             configured_path = os.getenv("FARMSAATHI_KNOWLEDGE_DB_PATH")
             _knowledge_store = ChromaKnowledgeStore(

@@ -139,6 +139,14 @@ class RetrievalConfigurationTests(unittest.TestCase):
         self.assertIsNone(main.document_retriever)
         self.assertIsNotNone(main.rag_retrieval_chain)
 
+    def test_low_memory_startup_invariants(self):
+        """Ensure low-memory mode invariants: document retrieval disabled and mock AI enabled."""
+        import main
+        self.assertFalse(main.ENABLE_DOCUMENT_RETRIEVAL)
+        self.assertTrue(main.USE_MOCK_AI)
+        self.assertIsNone(main.document_retriever)
+        self.assertTrue(getattr(main.model, "is_mock", False))
+
     def test_chat_handles_none_rag_retrieval_chain_gracefully(self):
         """When rag_retrieval_chain is None, chat flow completes without raising errors."""
         import main
